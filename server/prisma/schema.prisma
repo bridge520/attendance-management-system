@@ -1,0 +1,268 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  ADMIN // 系統管理員：具備所有維護權限
+  USER  // 一般員工：一般簽到與申請功能
+}
+
+enum RequestStatus {
+  PENDING   // 待審核
+  APPROVED  // 已核准
+  REJECTED  // 已駁回
+  CANCELLED // 已撤回
+}
+
+enum LeaveType {
+  ANNUAL        // 特休假/年假
+  SICK          // 病假
+  COMPENSATORY  // 補休
+  PERSONAL      // 事假
+}
+
+enum OvertimeConvertTo {
+  COMPENSATORY_LEAVE
+  PAY
+}
+
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum AttendanceStatus {
+  NORMAL_IN
+  LATE
+  NORMAL_OUT
+  EARLY_LEAVE
+  ABNORMAL
+}
+
+model User {
+  id            String    @id @default(uuid())
+  employeeNo    String?   @unique // 員工編號
+  email         String    @unique // 會員信箱 (登入帳號)
+  password      String            // 雜湊後的密碼
+  name          String            // 顯示名稱
+  role          Role      @default(USER) // 權限角色
+  status        UserStatus @default(ACTIVE) // 帳號狀態
+  joinedAt      DateTime  @default(now())   // 入職日期
+  seniority     Int       @default(0)       // 年資 (用於假期計算)
+  
+  // Relations
+  attendances   Attendance[]
+  leaveRequests LeaveRequest[] @relation("UserLeaves")
+  otRequests    OvertimeRequest[] @relation("UserOTs")
+  makeUpRequests MakeUpRequest[] @relation("UserMakeUps")
+  
+  // Proxy relations
+  proxiesCreated UserProxy[] @relation("OriginalUser")
+  proxiesActing  UserProxy[] @relation("ProxyUser")
+  proxiedLeaves  LeaveRequest[] @relation("ProxyLeaves")
+  proxiedOTs     OvertimeRequest[] @relation("ProxyOTs")
+
+  // Approval relations
+  pendingApprovals ApprovalLog[]
+
+  departmentId  String?
+  department    Department? @relation(fields: [departmentId], references: [id])
+
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
+model Attendance {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  
+  clockIn   DateTime  // 簽到時間
+  clockOut  DateTime? // 簽退時間 (若為空表示尚在職或未退)
+  
+  ipIn      String?    // 簽到時的 IP 地址
+  ipOut     String?    // 簽退時的 IP 地址
+  
+  latIn     Float?     // 簽到緯度
+  lngIn     Float?     // 簽到經度
+  latOut    Float?     // 簽退緯度
+  lngOut    Float?     // 簽退經度
+  
+  isManual  Boolean  @default(false) // 是否為管理員手動補登或系統自動補正
+  
+  status    AttendanceStatus? // 最終考勤判定 (如：正常、遲到、早退)
+  
+  jobSiteId String?    // 匹配到的工作地點 ID
+  jobSite   JobSite? @relation(fields: [jobSiteId], references: [id])
+
+  createdAt DateTime @default(now())
+}
+
+model JobSite {
+  id          String   @id @default(uuid())
+  name        String   // 地點名稱 (如：台北總部)
+  latitude    Float    // 中心緯度
+  longitude   Float    // 中心經度
+  radius      Float    @default(500) // 允許簽到的半徑 (公尺)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  attendances Attendance[]
+}
+
+model AllowedIPRange {
+  id          String   @id @default(uuid())
+  ipPattern   String   @unique // IP 模式，支援 * 通配符 (如 "192.168.1.*")
+  description String?  // IP 來源說明
+  createdAt   DateTime @default(now())
+}
+
+model LeaveRequest {
+  id          String        @id @default(uuid())
+  userId      String
+  user        User          @relation("UserLeaves", fields: [userId], references: [id])
+  
+  type        LeaveType     // 假別
+  startDate   DateTime      // 開始時間
+  endDate     DateTime      // 結束時間
+  reason      String?       // 請假理由
+  status      RequestStatus @default(PENDING) // 審核狀態
+  
+  policyId             String?         // 關聯的審核工作流政策
+  policy               WorkflowPolicy? @relation(fields: [policyId], references: [id])
+  currentStageSequence Int             @default(1) // 當前審核階層 (第幾關)
+
+  proxyId     String?       // 指派的職務代理人
+  proxy       User?         @relation("ProxyLeaves", fields: [proxyId], references: [id])
+  
+  approvals   ApprovalLog[] @relation("LeaveRequestApprovals")
+
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+}
+
+model OvertimeRequest {
+  id          String        @id @default(uuid())
+  userId      String
+  user        User          @relation("UserOTs", fields: [userId], references: [id])
+  
+  date        DateTime
+  startTime   DateTime
+  endTime     DateTime
+  hours       Float         @default(0)
+  reason      String?
+  status      RequestStatus @default(PENDING)
+  convertTo   OvertimeConvertTo @default(COMPENSATORY_LEAVE) // 換補休或加班費
+
+  policyId             String?
+  policy               WorkflowPolicy? @relation(fields: [policyId], references: [id])
+  currentStageSequence Int             @default(1)
+  
+  proxyId              String?
+  proxy                User?           @relation("ProxyOTs", fields: [proxyId], references: [id])
+
+  approvals   ApprovalLog[] @relation("OTRequestApprovals")
+
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+}
+
+model MakeUpRequest {
+  id          String        @id @default(uuid())
+  userId      String
+  user        User          @relation("UserMakeUps", fields: [userId], references: [id])
+  
+  date        DateTime      // 補卡的目標日期
+  clockInTime DateTime?     // 使用者申請補上的上班時間
+  clockOutTime DateTime?    // 使用者申請補上的下班時間
+  reason      String        // 補卡理由
+  status      RequestStatus @default(PENDING) // 審核狀態
+
+  policyId             String? // 審核政策
+  policy               WorkflowPolicy? @relation(fields: [policyId], references: [id])
+  currentStageSequence Int             @default(1)
+
+  approvals   ApprovalLog[] @relation("MakeUpRequestApprovals")
+
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+}
+
+model UserProxy {
+  id             String   @id @default(uuid())
+  originalUserId String
+  originalUser   User     @relation("OriginalUser", fields: [originalUserId], references: [id])
+  
+  proxyUserId    String
+  proxyUser      User     @relation("ProxyUser", fields: [proxyUserId], references: [id])
+  
+  startDate      DateTime
+  endDate        DateTime
+  isActive       Boolean  @default(true)
+
+  createdAt      DateTime @default(now())
+}
+
+model WorkflowPolicy {
+  id          String   @id @default(uuid())
+  name        String
+  requestType String   // "LEAVE" or "OVERTIME"
+  stages      WorkflowStage[]
+
+  leaveRequests LeaveRequest[]
+  otRequests    OvertimeRequest[]
+  makeUpRequests MakeUpRequest[]
+}
+
+model WorkflowStage {
+  id               String         @id @default(uuid())
+  policyId         String
+  policy           WorkflowPolicy @relation(fields: [policyId], references: [id])
+  
+  sequence         Int
+  approverRole     Role?
+  approverUserId   String?
+  
+  createdAt        DateTime       @default(now())
+}
+
+model ApprovalLog {
+  id              String        @id @default(uuid())
+  leaveRequestId  String?       // 關聯的假單 ID
+  leaveRequest    LeaveRequest? @relation("LeaveRequestApprovals", fields: [leaveRequestId], references: [id])
+  
+  otRequestId     String?       // 關聯的加班單 ID
+  otRequest       OvertimeRequest? @relation("OTRequestApprovals", fields: [otRequestId], references: [id])
+  
+  makeUpRequestId String?       // 關聯的補卡單 ID
+  makeUpRequest   MakeUpRequest? @relation("MakeUpRequestApprovals", fields: [makeUpRequestId], references: [id])
+
+  approverId      String        // 審核人 ID
+  approver        User          @relation(fields: [approverId], references: [id])
+  
+  status          RequestStatus // 審核結果
+  comment         String?       // 審核評語/駁回理由
+  
+  createdAt       DateTime      @default(now())
+}
+
+model Department {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  users     User[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model SystemConfig {
+  id        String   @id @default(uuid())
+  key       String   @unique // 例如 "WORKING_HOURS"
+  value     String   // JSON string 儲存設定
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}

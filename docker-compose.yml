@@ -1,0 +1,66 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  db:
+    image: postgres:15-alpine
+    container_name: ams-postgres
+    restart: always
+    environment:
+      POSTGRES_USER: ams_user
+      POSTGRES_PASSWORD: ams_password
+      POSTGRES_DB: attendance_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  # pgAdmin for Database Management
+  pgadmin:
+    image: dpage/pgadmin4
+    container_name: ams-pgadmin
+    restart: always
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@example.com
+      PGADMIN_DEFAULT_PASSWORD: admin
+    ports:
+      - "5050:80"
+    depends_on:
+      - db
+
+  # Backend (Express)
+  server:
+    build: 
+      context: ./server
+      dockerfile: Dockerfile
+    container_name: ams-server
+    ports:
+      - "3001:3001"
+    volumes:
+      - ./server:/app
+      - /app/node_modules
+    environment:
+      - NODE_ENV=development
+      - PORT=3001
+      - DATABASE_URL=postgresql://ams_user:ams_password@db:5432/attendance_db
+    depends_on:
+      - db
+
+  # Frontend (React/Vite)
+  client:
+    build:
+      context: ./client
+      dockerfile: Dockerfile
+    container_name: ams-client
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./client:/app
+      - /app/node_modules
+    environment:
+      - VITE_API_URL=http://localhost:3001/api
+    depends_on:
+      - server
+
+volumes:
+  postgres_data:

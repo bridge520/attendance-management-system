@@ -1,0 +1,37 @@
+schema: spec-driven
+
+context: |
+  Project: Attendance Management System (AMS PRO)
+  
+  Tech Stack:
+    Frontend:
+      - React 18 (SPA)
+      - Vite
+      - TypeScript
+      - Vanilla CSS (Glassmorphism, Dark mode aesthetic as the primary design language, strictly NO TailwindCSS)
+    Backend:
+      - Express.js
+      - Node.js
+      - Prisma ORM
+      - PostgreSQL
+      - TypeScript
+  
+  Domain & Architecture:
+    - Enterprise Level HR and Attendance Management System.
+    - Features inclusive of dual-verification clock-in (GPS + IP Range), multi-stage approval workflow with dynamic overrides, proxy assignments, and grace period attendance handling.
+    - OpenSpec driven workflow to enforce clear requirements for future development.
+
+  Conventions:
+    - Bilingual system specs & artifacts (Traditional Chinese & English).
+    - Client / Server separated structure (`client/` and `server/` directories).
+    - CSS styles are written in `index.css` & `App.css` utilizing custom variables.
+    - Strict REST API layout in the backend (`controllers`, `routes`, `middlewares`).
+
+rules:
+  proposal:
+    - Keep proposals concise and specifically map business needs to quantifiable capabilities.
+  design:
+    - Must account for Prisma schema changes and ensure they reflect on both API DTOs and Frontend type definitions.
+    - UI additions must strictly follow the existing Glassmorphism dark-mode components (`.card`, `.btn`, `.input-field`, `.grid-cols-2`).
+  tasks:
+    - Distinguish tasks accurately across 'Database > Backend API > Frontend State > Frontend UI component' sequences.
